@@ -283,6 +283,18 @@ def server_detail(request, ids):
     return render(request, 'cmdb/server_detail.html', locals())
 
 
+def _node_status_permission_denied(request, host):
+    """Return a 403 response when the caller's role cannot access `host`."""
+    if request.user.is_superuser:
+        return None
+    role = request.user.role
+    allowed_groups = role.webssh.all() if role else []
+    host_groups = host.hostgroup_set.all()
+    if any(group in host_groups for group in allowed_groups):
+        return None
+    return HttpResponse("forbidden! you have no permissions.", status=403)
+
+
 @login_required()
 @permission_verify()
 def webssh(request, ids):
@@ -298,6 +310,7 @@ def webssh(request, ids):
 
 
 @login_required()
+@permission_verify()
 def node_status(request, ids):
     import threading
     import json
@@ -319,6 +332,9 @@ def node_status(request, ids):
     
     # 使用线程和超时机制
     host = Host.objects.get(id=ids)
+    denied = _node_status_permission_denied(request, host)
+    if denied:
+        return denied
     result['hostname'] = host.hostname  # 将主机名添加到结果中
     
     thread = threading.Thread(target=get_status_with_timeout, args=(host.hostname, result))
